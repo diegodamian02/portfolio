@@ -192,29 +192,32 @@ path — a rate mistaken for a duration, and a stale position re-applied. The
 fader component gets the Draggable and the geometry; `turntable.jsx` keeps
 every decision about what a pitch change *means*.
 
-### 6.2 The one conflict, and how I am reading it
+### 6.2 The crate is a browse-and-play library — CONFIRMED
 
-"the search box is only going to open the crate to look up songs and add them
-to the queue" sits against last turn's "when you tap on the song it changes
-automatically".
+Resolved by the owner, 2026-11-30, against my misreading of the previous
+message:
 
-**Reading it as:** the crate's *job* is digging — it is a lookup surface, not
-a browse-and-play library — while a row tap still swaps the record, which is
-the thing the `+` is a counterpart to. A `+` only makes sense if tapping the
-row does something else.
+> no so the crate is a browse and play library, i was talking about the box
+> below to use as a miniplayer when you can visualize your songs in queue and
+> whats currently playing
 
-If that is wrong and every crate pick should merely append, say so, because it
-deletes the row/control split **and the grid re-pattern in §7 with it** — which
-is the most expensive step in 13.1.
+So "the search box is only going to open the crate" was never about *limiting*
+the crate to queueing. It was describing a division of labour:
 
-Which raises what neither of us has said yet: **what does "play now" do to a
-queue that already has five records in it?**
+| Surface | Job |
+|---|---|
+| **The crate** | browse and play — dig, tap a row, the record changes |
+| **The sheet (the mini-player)** | see what is on and what is queued, in order |
 
-- **Replace it.** The queue is only ever what you last tapped. Throws away
-  work someone did building it.
-- **Insert after the current position and jump to it.** The queue survives and
-  carries on after the interruption. **Recommended** — it is what every real
-  player does, and it makes a mis-tap cost one record instead of the lot.
+Last turn's split therefore stands unchanged: **tap the row plays now, the `+`
+appends.** The `role="listbox"` → grid re-pattern in §7 stays on the critical
+path, because the `+` lives in the crate row.
+
+**Still open: what does "play now" do to a queue that already has records in
+it?** Replacing it throws away work someone did building it. Inserting after
+the current position and jumping there keeps the queue and carries on after
+the interruption — but it means a tap both plays something *and* silently
+changes a list the owner may be looking at. Asked.
 
 ### 6.3 Transport — measured before deciding
 
@@ -247,14 +250,29 @@ previews — 3s is a tenth of the track. `turntable-audio.getElapsed()` already
 reports position from the AudioContext clock, so the threshold is readable
 without new plumbing.
 
-### 6.4 Does `+` start a stopped player?
+### 6.4 `+` is silent until play is pressed — DECIDED
 
-Worth settling before it becomes code. Rule: **`+` never interrupts, but it
-does start a deck that has never held a record** (`DECK.EMPTY`).
+> yes the very first + does not make a sound until play button has been hit
 
-Without that exception the very first `+` on a fresh page load produces no
-sound, no deck movement and no dock — indistinguishable from a dead button.
-Once something is loaded, `+` is purely additive and silent.
+So the exception I recommended is **rejected**: `+` never starts playback, not
+even on a deck that has never held a record. `+` is one thing only — it puts a
+record in the queue.
+
+That leaves the objection I raised standing, and it has to be answered
+visually instead of audibly, or the first `+` on a fresh page load is
+indistinguishable from a dead button. Three pieces of feedback, none of them
+sound:
+
+1. The `+` flips to a check for ~900ms (already agreed).
+2. **The dock appears**, in a stopped state, showing the first queued track
+   and a ready play button. Today the dock only appears once a track is
+   loaded; it will need to appear on a non-empty queue too.
+3. The dock's play button then starts the queue from `index 0`.
+
+So the state "a queue exists, nothing has played" becomes real and needs
+designing — it does not exist today. The deck stays static through all of it,
+which is consistent with §6.1: the platter spins when a record is *selected*,
+and queueing does not select.
 
 ---
 
@@ -266,9 +284,9 @@ Once something is loaded, `+` is purely additive and silent.
 
 ```
 queue      []        ordered tracks
-index      0         position within it
+index      -1        position within it; -1 means NOTHING SELECTED YET
 sheetOpen  false
-track                DERIVED: queue[index] ?? null
+track                DERIVED: index >= 0 ? queue[index] : null
 ```
 
 `track` stays a derived read so every existing consumer — the deck's `track`
@@ -276,7 +294,25 @@ prop, the dock, the sheet's meta — keeps working untouched. The whole drop
 choreography already keys off `track.id` changing, so advancing the index
 drops the next record with no new animation code.
 
+**`index` starts at −1, and that is a direct consequence of §6.4.** The
+obvious model is `index: 0`, and it would be wrong: `track` is derived from
+the queue, `turntable.jsx`'s `useGSAP` effect fires on `track.id` changing,
+and that effect calls `startAudio()` at needle contact. So with `index: 0`
+the first `+` would set `track`, drop the record and **play it** — exactly the
+behaviour the owner just ruled out. `−1` keeps "there is a queue" and "a
+record is on the deck" as separate facts, and pressing play is what moves
+`index` from −1 to 0.
+
+This is the kind of thing worth writing down before coding rather than
+discovering: the auto-play is not in the queue code at all, it is in a GSAP
+effect two components away.
+
 Actions: `enqueue`, `playNow`, `next`, `previous`, `removeAt`, `clear`.
+
+**At the end of the queue**, the advance stops rather than looping: the deck
+lands in `STOPPED_LOADED` on the last track, which is what it already does
+today when a preview ends. Stated as a default, not asked — looping 29-second
+previews forever on a portfolio is a worse failure than stopping.
 
 ### Who advances
 
