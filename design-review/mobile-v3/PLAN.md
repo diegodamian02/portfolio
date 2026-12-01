@@ -1,8 +1,12 @@
 # Plan — the rest of Stage 12, and Stage 13
 
-**Status: DRAFT, awaiting sign-off. Nothing here is built.**
-Written 2026-11-30. Supersedes the sequencing in `pitch-fader-plan.md`, which
-stays as the detailed annex for the fader itself (§2 below).
+**Status: AGREED. Signed off by the owner 2026-11-30. Nothing here is built yet.**
+Every question in §10 is answered. Supersedes the sequencing in
+`pitch-fader-plan.md`, which stays as the detailed annex for the fader itself
+(§2 below).
+
+**Next action: Stage 12.5, step 1** — extract `pitch-fader.jsx` from
+`turntable.jsx` with zero behaviour change.
 
 ---
 
@@ -56,8 +60,9 @@ Chromium** — WebKit is frozen on this Mac, so iOS Safari is genuinely
 unverified. Adding a queue and an analytics schema before that merge means
 shipping all of it at once, untested on the one browser that matters most.
 
-This is a recommendation, not a constraint. Pulling 13.1 forward is one line
-of this table — say so and it moves.
+**CONFIRMED by the owner, 2026-11-30:** merge first, then the queue. The live
+site gets the Pocket Player sooner, and the queue is built on ground that has
+actually been tested on an iPhone.
 
 ---
 
@@ -101,6 +106,9 @@ Playwright suite both cover this already, so the regression net exists.
 The search field is the outlier worth saying out loud: **at 72px it is taller
 than the name**, which inverts the hierarchy of the page.
 
+**CONFIRMED: the full table above**, not the conservative subset. Content goes
+from 454px of 659 to roughly 359px.
+
 ---
 
 ## 4. Stage 12.6b — the matrix while playing
@@ -121,6 +129,12 @@ Three levers, in order of how cheap they are to try:
 **Measure the same way, not by eye:** lit-pixel percentage at rest and
 playing, before and after. Target roughly **15–20%** while playing, against
 38% today. A number, so the change can be argued about.
+
+**CONFIRMED: tone it to 15–20%,** via levers 1 and 2 — a lower ceiling so the
+matrix sits in a band, and a thinner grid. Lever 3 (carving a hole behind the
+text) was offered as an alternative and not chosen, which is the better
+outcome: a cut-out tracks the text's position and breaks the moment the
+resize in §3 moves it. A lower ceiling does not care where the text is.
 
 ---
 
@@ -145,6 +159,17 @@ deck's platter while a record plays. Slow, low-contrast, few.
 - **A hard cap of about 4 concurrent glyphs**, recycled from a pool rather
   than created and destroyed. Creating DOM per note is how this kind of
   effect quietly becomes the most expensive thing on the page.
+
+**Colour: the track's wax hue** — `var(--wax-N)` from `cardHueFor(track.id)`,
+the same value already driving the crate spine, the deck label and the dock
+artwork. **DECIDED by the owner, against my recommendation of neutral grey.**
+
+My objection was that the skyline canvas is *also* per-song coloured, so two
+tinted systems would fight in one hero. §4's answer removes it: the skyline is
+being confined to a lower band at 15–20% lit, and the notes rise from the
+platter, so they occupy different parts of the screen. The two decisions
+happen to make each other work — worth noting, because if §4 is ever reverted
+to a full-height matrix, the notes should go grey with it.
 
 **Implementation.** Pooled absolutely-positioned spans driven by GSAP, which
 is already loaded and already drives the deck. Not a new canvas (another
@@ -213,11 +238,24 @@ Last turn's split therefore stands unchanged: **tap the row plays now, the `+`
 appends.** The `role="listbox"` → grid re-pattern in §7 stays on the critical
 path, because the `+` lives in the crate row.
 
-**Still open: what does "play now" do to a queue that already has records in
-it?** Replacing it throws away work someone did building it. Inserting after
-the current position and jumping there keeps the queue and carries on after
-the interruption — but it means a tap both plays something *and* silently
-changes a list the owner may be looking at. Asked.
+**What "play now" does to a live queue — DECIDED: insert after the current
+position and jump to it.** The queue survives, playback resumes down the list
+once the interrupting record ends, and a mis-tap costs one record rather than
+a list someone spent a minute building.
+
+```
+BEFORE                tap "Redbone"      AFTER
+1 Teardrop                               1 Teardrop
+2 Midnight  ◀ playing     ──▶            2 Midnight
+3 Nightcall                              3 Redbone   ◀ playing now
+4 Flashing                               4 Nightcall  ◀ resumes here
+5 Oblivion                               5 Flashing
+                                         6 Oblivion
+```
+
+Rejected: *replace the queue* (one rule, but it destroys the list) and
+*append and play from the end* (now-playing sitting at the bottom of its own
+list, and the tapped record never playing again in order).
 
 ### 6.3 Transport — measured before deciding
 
@@ -243,9 +281,9 @@ convention every phone player landed on independently (art, title, play, next
 in the bar; everything else one tap deeper), which is weak evidence on its own
 but is at least evidence that the squeeze is real and not mine.
 
-**"Back to the beginning" vs "previous track".** One back button, with the
-standard rule: **restart if more than ~2s has elapsed, otherwise go to the
-previous track.** 2s rather than the usual 3s because these are 29-second
+**"Back to the beginning" vs "previous track" — CONFIRMED: one smart button,**
+with the standard rule: **restart if more than ~2s has elapsed, otherwise go
+to the previous track.** 2s rather than the usual 3s because these are 29-second
 previews — 3s is a tenth of the track. `turntable-audio.getElapsed()` already
 reports position from the AudioContext clock, so the threshold is readable
 without new plumbing.
@@ -449,11 +487,36 @@ input modes depend on is the part that can regress, so it gets its own step
 and its own before/after run of `record-crate.spec.js` (4 tests) plus the
 keyboard path.
 
-### Where it lives
+### Where it lives, and what can be done to it
 
 The sheet, below the track meta — the space that is currently empty and that
 I previously said should not hold a tracklist "because it implies a queue
 this player does not have". With a queue, it does.
+
+**Editing — DECIDED: remove only, one `✕` per row. No drag-to-reorder.**
+
+```
+UP NEXT
+──────────────────────────────
+▣  Nightcall               ✕
+   Kavinsky
+──────────────────────────────
+▣  Flashing Lights         ✕
+   Kanye West
+──────────────────────────────
+```
+
+The reason is the one this stage has spent its whole life on: a vertical drag
+inside a vertically-dragged sheet is **D44 again**, and it would be the third
+claimant on the same gesture after the sheet's pull and the platter's scratch.
+A row `✕` is a tap, and a tap has no axis to fight over.
+
+It also means the queue list needs **no gesture code at all** — it is a list
+of rows with a button each, which is a far cheaper thing to get right than
+reorder-with-inertia inside a scroll container inside a draggable sheet.
+
+Rejected: a read-only list, which would make a mis-tapped `+` unfixable
+except by clearing everything.
 
 ### 13.1 in order
 
@@ -522,16 +585,35 @@ answered is "what does a visit sound like", not "who was this".
 
 ---
 
-## 10. Open questions
+## 10. Decisions log
 
-1. ~~Crate tap: append or interrupt?~~ **DECIDED: tap interrupts, a per-row
-   control appends** (§7). Remaining sub-question: is re-patterning the crate
-   as a grid acceptable inside 13.1, or should queueing start in the sheet
-   only and reach the crate afterwards?
-2. ~~Does the dock get a "next" button?~~ **DECIDED: yes — play + next in the
-   dock, full transport in the sheet** (§6.3). Remaining: is "insert after
-   current and jump" the right reading of play-now against a live queue (§6.2),
-   and is the 2s restart-vs-previous threshold right?
-3. **Should the notes carry the track's wax colour**, like the dock's artwork
-   fallback and the deck's label do, or stay a neutral low-contrast grey?
-4. **Pull 13.1 forward, before the merge?** (§1). Recommendation: no.
+Everything that was open is now answered. Dated 2026-11-30.
+
+| | Question | Decision |
+|---|---|---|
+| 1 | Crate tap: append or interrupt? | **Interrupt** — tap plays now, a per-row `+` appends |
+| 2 | The per-row control's shape | **Circle `+` → check → `+`**, not a menu, not persistent state |
+| 3 | Play-now against a live queue | **Insert after current, jump to it** |
+| 4 | Queue list editing | **Remove only, one `✕` per row.** No reorder |
+| 5 | Does `+` ever start playback? | **No.** Silent until play is pressed |
+| 6 | End of queue | **Stop**, don't loop (my default, not asked) |
+| 7 | Dock transport | **play + next.** Full set in the sheet |
+| 8 | Back control | **One smart button** — restart if >2s elapsed, else previous |
+| 9 | Notes colour | **The track's wax hue** (against my recommendation — see §5) |
+| 10 | Hero resize | **The full measured table** in §3 |
+| 11 | The skyline while playing | **Tone to 15–20% lit**, lower ceiling + thinner grid |
+| 12 | Sequencing | **Merge first, then the queue** |
+| 13 | Plinth keeps a fader on phones? | **No** — removed on touch UI, desktop unchanged |
+
+Two of these went against my recommendation (3 was mine, 9 was not), and one
+of mine was simply wrong (`+` starting an empty deck, §6.4).
+
+### Still genuinely undecided
+
+Nothing blocking. Two things deliberately left to be decided **on the real
+thing** rather than on paper:
+
+- **Pitch bend vs latch** (D41, §2 step 4) — revisit after the strip exists,
+  because 3× the travel and a visible reset change the argument.
+- **Whether the notes survive** (§5) — they are cut if `perf-trace.mjs` at 4×
+  throttle shows frame loss.
