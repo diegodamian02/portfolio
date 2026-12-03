@@ -4173,6 +4173,68 @@ regardless of where the trigger line or scroll momentum put it.
 
 ---
 
+### B77 — `fader-touch.mjs` had been measuring nothing for two stages, and timed out instead of saying so — **FOUND AND FIXED, Stage 12.5 (2026-12-02)**
+
+Not a bug in the site. A bug in an *instrument*, which is worse, because
+`PLAN.md` named this exact script as the verification for Stage 12.5 step 1.
+
+It timed out on its own assertion that the fader handle is the topmost element
+under its own centre. The honest first move was to find out whether the change
+under test had caused it, so the extraction was stashed and the script run
+against untouched code: **it failed in exactly the same place.** The
+instrument was stale, not the change.
+
+Two separate causes, and only one of them was the guess:
+
+```
+Pixel 7 (what the script drove)
+  deck ancestors   turntable > sheet-deck-stage > sheet-scroll > sheet > sheet-root
+  handle rect      y=1043 in a 659px viewport
+  elementFromPoint null          <- the point is off-screen entirely
+  sheet open       false
+
+desktop 1440x900
+  deck ancestors   turntable > hero-deck-stage > home > content > app-container
+  elementFromPoint div.loading-screen
+```
+
+1. **Stage 12.3 moved the deck inside the bottom sheet on touch UI.** With the
+   sheet shut the handle is in the DOM — `waitForSelector` passes, which is
+   what made this look like a live control — but parked offscreen. The script
+   had been written against a phone layout that no longer existed, and nothing
+   failed loudly when that layout changed.
+
+2. **The overlay wait was testing the wrong condition.** It waited for
+   `.loading-screen` to be `display:none`, `visibility:hidden`, `opacity:0`
+   *or* `pointer-events:none`. The exit tween fades opacity to 0 over 600ms
+   and only then does `onComplete` set `finished`, which is what unmounts it.
+   For that 600ms the overlay is invisible, still mounted, still
+   `pointer-events: auto`, and still exactly what `elementFromPoint` returns.
+   `loading-screen.jsx` returns `null` when finished, so **waiting for the
+   element to leave the DOM** is the real condition.
+
+Fixed: the script defaults to a desktop viewport (where the plinth fader is
+the shipped control, and where a no-behaviour-change extraction is what needs
+proving), takes `DEVICE=` for a phone profile, waits for the overlay to
+unmount rather than to fade, and **prints a diagnosis instead of timing out**
+— naming what covered the handle, whether the point was even on screen, and
+whether the deck is inside `.sheet-root` and that sheet shut.
+
+It also stopped lying in one small way the step-1 control test exposed. The
+geometry line printed `+/-8%` from a constant hardcoded in the script. When
+the control test halved `PITCH_RANGE` to prove the instrument could detect a
+change at all, the measured pitch halved correctly — while the label went on
+saying 8. It now reads the range off the input's own `max`.
+
+**The general rule, and the reason this is written down rather than quietly
+fixed: a script that passed once is not a script that still passes.** Nothing
+in the suite covers these scripts, they are run by hand, and a layout change
+two stages earlier silently retargeted this one at an element nobody can
+touch. Worth re-running the whole `design-review/mobile-v3/` set after any
+change to where a component *lives*, not just to what it does.
+
+---
+
 ## 5. Design problems — these need a direction decision
 
 ### B73 — `#my-taste`'s artist rows scrolled vertically as well as horizontally — **FOUND AND FIXED (2026-09-01, Stage 5)**
