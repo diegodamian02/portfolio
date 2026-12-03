@@ -40,6 +40,7 @@ export const PITCH_RETURN_EASE = "power2.out";
 const PITCH_KEY_IDLE_MS = 500; // idle gap after a keypress before it self-centers
 
 export default function PitchFader({
+    orientation = "vertical",
     reduced = false,
     disabled = false,
     label = "Pitch",
@@ -47,6 +48,17 @@ export default function PitchFader({
     onPitch,
     onRelease,
 }) {
+    // "x" for the horizontal strip in the Pocket Player's sheet, "y" for the
+    // plinth's slot on desktop. This is the single most load-bearing line in
+    // the file, and not for the geometry: Draggable writes `touch-action`
+    // INLINE from `type`, so type "x" gets `pan-y` and the browser keeps
+    // vertical gestures. That is what makes the strip stop fighting the
+    // sheet's own pull-to-dismiss (D44) rather than having to arbitrate it —
+    // a horizontal control is ORTHOGONAL to a vertical sheet. The reverse of
+    // the same mechanism (type "y" -> pan-x) is what ships on the plinth
+    // today, so this is a known-good pattern here, not a new one.
+    const horizontal = orientation === "horizontal";
+    const axis = horizontal ? "x" : "y";
     const rootRef = useRef(null);
     const trackRef = useRef(null);
     const handleRef = useRef(null);
@@ -56,6 +68,7 @@ export default function PitchFader({
     // in-flight return instead of fighting it.
     const returnTweenRef = useRef(null);
     const keyIdleTimerRef = useRef(null);
+    const readoutRef = useRef(null);
 
     // Handlers held in refs, read at call time.
     //
@@ -79,30 +92,54 @@ export default function PitchFader({
     // Direction assumption: top of track = +PITCH_RANGE, bottom =
     // -PITCH_RANGE. One-line flip if that's backwards — swap which side of
     // the subtraction PITCH_RANGE sits on in both functions below.
-    const pitchFromY = useCallback((y) => {
+    // Direction differs per axis, and both match how the control is read:
+    //   vertical    top    = +PITCH_RANGE, bottom = -PITCH_RANGE  (a 1210)
+    //   horizontal  left   = -PITCH_RANGE, right  = +PITCH_RANGE  (a number line)
+    // One-line flip either way: swap which side of the expression
+    // PITCH_RANGE sits on, in BOTH functions.
+    const pitchFromPos = useCallback((v) => {
         const d = draggableRef.current;
         if (!d) return 0;
-        const range = d.maxY - d.minY;
+        const [min, max] = horizontal ? [d.minX, d.maxX] : [d.minY, d.maxY];
+        const range = max - min;
         if (range <= 0) return 0;
-        const t = (y - d.minY) / range; // 0 at top, 1 at bottom
-        return Math.max(-PITCH_RANGE, Math.min(PITCH_RANGE, PITCH_RANGE - t * 2 * PITCH_RANGE));
-    }, []);
+        const t = (v - min) / range; // 0 at the min edge, 1 at the max edge
+        const pitch = horizontal
+            ? -PITCH_RANGE + t * 2 * PITCH_RANGE
+            : PITCH_RANGE - t * 2 * PITCH_RANGE;
+        return Math.max(-PITCH_RANGE, Math.min(PITCH_RANGE, pitch));
+    }, [horizontal]);
 
-    const yFromPitch = useCallback((pitch) => {
+    const posFromPitch = useCallback((pitch) => {
         const d = draggableRef.current;
         if (!d) return 0;
-        const range = d.maxY - d.minY;
+        const [min, max] = horizontal ? [d.minX, d.maxX] : [d.minY, d.maxY];
+        const range = max - min;
         const clamped = Math.max(-PITCH_RANGE, Math.min(PITCH_RANGE, pitch));
-        const t = (PITCH_RANGE - clamped) / (2 * PITCH_RANGE);
-        return d.minY + t * range;
-    }, []);
+        const t = horizontal
+            ? (clamped + PITCH_RANGE) / (2 * PITCH_RANGE)
+            : (PITCH_RANGE - clamped) / (2 * PITCH_RANGE);
+        return min + t * range;
+    }, [horizontal]);
 
     // The native <input> is the keyboard/SR layer, not the pointer one (see
     // the JSX below and its own comment) — this just keeps its value honest
     // whenever the POINTER path moves the handle, so a screen reader or a
     // sighted keyboard user tabbing in mid-drag reads the true position.
+    // The ONE funnel for "the value changed", whatever moved it — a drag tick,
+    // a keypress, or a frame of the spring-back. The readout is written
+    // through it as textContent rather than React state for the reason
+    // now-playing-meta.jsx already documents: this fires every frame of a
+    // drag, and sixty React commits a second would fight the deck's GSAP
+    // timeline and the skyline canvas for a main thread Stage 12.1 measured
+    // as having nothing spare at 4x throttle.
     const syncInput = useCallback((pitch) => {
         if (inputRef.current) inputRef.current.value = pitch.toFixed(1);
+        if (readoutRef.current) {
+            // Explicit sign, fixed width: a readout that shifts between
+            // "+2.4%" and "2.4%" twitches the layout mid-drag.
+            readoutRef.current.textContent = `${pitch >= 0 ? "+" : "\u2212"}${Math.abs(pitch).toFixed(1)}%`;
+        }
     }, []);
 
     // The spring. Always moves the handle back to centre, in every deck
@@ -116,7 +153,7 @@ export default function PitchFader({
 
         const handle = handleRef.current;
         if (!handle) return;
-        const startPitch = pitchFromY(gsap.getProperty(handle, "y"));
+        const startPitch = pitchFromPos(gsap.getProperty(handle, axis));
 
         // Visual spring. Instant under reduced motion — same convention as
         // the deck's play/pause glyph crossfade (duration collapses to 0
@@ -124,10 +161,10 @@ export default function PitchFader({
         // direct-manipulation dragging itself is never shortened, only this
         // untriggered afterward-animation is.
         returnTweenRef.current = gsap.to(handle, {
-            y: yFromPitch(0),
+            [axis]: posFromPitch(0),
             duration: reduced ? 0 : PITCH_RETURN_SECONDS,
             ease: PITCH_RETURN_EASE,
-            onUpdate: () => syncInput(pitchFromY(gsap.getProperty(handle, "y"))),
+            onUpdate: () => syncInput(pitchFromPos(gsap.getProperty(handle, axis))),
             onComplete: () => {
                 // NOT update(true, true): Draggable's own `sticky` resync
                 // (that's what the second `true` means) only runs while
@@ -149,7 +186,7 @@ export default function PitchFader({
         });
 
         cb.current.onRelease?.(startPitch);
-    }, [reduced, pitchFromY, yFromPitch, syncInput]);
+    }, [reduced, axis, pitchFromPos, posFromPitch, syncInput]);
 
     // Shared by Draggable's onPress and the input's onKeyDown — "interaction
     // starts" either way. Kills any in-flight return so a fresh grab or
@@ -174,13 +211,13 @@ export default function PitchFader({
     useGSAP(() => {
         if (!handleRef.current || !trackRef.current) return;
         const [d] = Draggable.create(handleRef.current, {
-            type: "y",
+            type: axis,
             bounds: trackRef.current,
             cursor: "grab",
             activeCursor: "grabbing",
             onPress: press,
             onDrag() {
-                const pitch = pitchFromY(this.y);
+                const pitch = pitchFromPos(this[axis]);
                 syncInput(pitch);
                 cb.current.onPitch?.(pitch);
             },
@@ -188,7 +225,7 @@ export default function PitchFader({
         });
         draggableRef.current = d;
         return () => { d.kill(); draggableRef.current = null; };
-    }, { scope: rootRef, dependencies: [reduced] });
+    }, { scope: rootRef, dependencies: [reduced, axis] });
 
     // Keyboard path through the native input. Self-centering applies to
     // keyboard as well as pointer — a control that only self-centers for a
@@ -201,8 +238,9 @@ export default function PitchFader({
         const pitch = Number(e.target.value);
         // Discrete step-per-keypress, not a continuous drag — move the
         // decorative handle to match immediately rather than tweening it.
+        syncInput(pitch);
         if (handleRef.current) {
-            gsap.set(handleRef.current, { y: yFromPitch(pitch) });
+            gsap.set(handleRef.current, { [axis]: posFromPitch(pitch) });
             // See the matching comment in release's onComplete — this is the
             // same not-currently-pressed resync, needed here because a
             // keyboard nudge moves the handle via gsap.set() rather than
@@ -216,7 +254,7 @@ export default function PitchFader({
             keyIdleTimerRef.current = null;
             release();
         }, PITCH_KEY_IDLE_MS);
-    }, [release, yFromPitch]);
+    }, [release, axis, posFromPitch, syncInput]);
 
     const handleBlur = useCallback(() => {
         if (keyIdleTimerRef.current) {
@@ -235,37 +273,80 @@ export default function PitchFader({
         };
     }, []);
 
-    // Class names are unchanged from when this markup lived in turntable.jsx,
-    // so main.scss is untouched by the extraction. The horizontal variant in
-    // step 2 adds its own modifier rather than renaming these.
-    return (
-        <div className="turntable-fader" ref={rootRef}>
-            <div className="turntable-fader-track" ref={trackRef}>
-                <span className="turntable-fader-tick" style={{ top: "0%" }} aria-hidden="true" />
-                <span className="turntable-fader-tick" style={{ top: "25%" }} aria-hidden="true" />
-                <span className="turntable-fader-tick turntable-fader-tick-center" style={{ top: "50%" }} aria-hidden="true" />
-                <span className="turntable-fader-tick" style={{ top: "75%" }} aria-hidden="true" />
-                <span className="turntable-fader-tick" style={{ top: "100%" }} aria-hidden="true" />
-                <div className="turntable-fader-handle" ref={handleRef} aria-hidden="true" />
-                {/* pointer-events:none (see SCSS) — GSAP Draggable above owns
-                    pointer/touch dragging of the visual handle; this exists
-                    purely for keyboard focus and screen-reader semantics, so
-                    a pointerdown here must fall through to the handle rather
-                    than being captured by the input itself. */}
-                <input
-                    ref={inputRef}
-                    type="range"
-                    className="turntable-fader-input"
-                    min={-PITCH_RANGE}
-                    max={PITCH_RANGE}
-                    step={0.1}
-                    defaultValue={0}
-                    disabled={disabled}
-                    aria-label={label}
-                    onKeyDown={press}
-                    onChange={handleChange}
-                    onBlur={handleBlur}
+    // Class names stay in the `turntable-fader*` family even for the strip,
+    // which no longer sits on the turntable. Renaming the family would touch
+    // every shipped desktop rule for no behavioural gain; the horizontal case
+    // is selected with data-orientation and its own chrome gets `pitch-strip*`
+    // names, since those elements only exist there.
+    const ticks = [0, 25, 50, 75, 100];
+    const track = (
+        <div className="turntable-fader-track" ref={trackRef}>
+            {ticks.map((at) => (
+                <span
+                    key={at}
+                    className={`turntable-fader-tick${at === 50 ? " turntable-fader-tick-center" : ""}`}
+                    style={{ [horizontal ? "left" : "top"]: `${at}%` }}
+                    aria-hidden="true"
                 />
+            ))}
+            <div className="turntable-fader-handle" ref={handleRef} aria-hidden="true" />
+            {/* pointer-events:none (see SCSS) — GSAP Draggable above owns
+                pointer/touch dragging of the visual handle; this exists
+                purely for keyboard focus and screen-reader semantics, so a
+                pointerdown here must fall through to the handle rather than
+                being captured by the input itself. */}
+            <input
+                ref={inputRef}
+                type="range"
+                className="turntable-fader-input"
+                min={-PITCH_RANGE}
+                max={PITCH_RANGE}
+                step={0.1}
+                defaultValue={0}
+                disabled={disabled}
+                aria-label={label}
+                onKeyDown={press}
+                onChange={handleChange}
+                onBlur={handleBlur}
+            />
+        </div>
+    );
+
+    if (!horizontal) {
+        return (
+            <div className="turntable-fader" ref={rootRef}>
+                {track}
+            </div>
+        );
+    }
+
+    return (
+        <div
+            className="turntable-fader"
+            data-orientation="horizontal"
+            ref={rootRef}
+        >
+            {/* Deliberately NO data-sheet-no-pull here, and the first draft of
+                this file had one. D44's victim was the VERTICAL fader, which
+                does not exist on touch UI any more. Read bottom-sheet.jsx: it
+                arms on pointerdown at scroll-top but only commits to a pull
+                once dy >= PULL_THRESHOLD, so a horizontal drag leaves it
+                "undecided" and the sheet never moves — and a genuinely
+                vertical swipe over this strip SHOULD dismiss the sheet, which
+                is what anyone expects of a swipe anywhere on a sheet. The
+                platter is the one that still needs the opt-out (step 3),
+                because scratching is itself a gesture with real dy. */}
+            <div className="pitch-strip-head">
+                <span className="pitch-strip-label">Pitch</span>
+                {/* aria-hidden: the range input already reports this value to
+                    assistive tech through its own role and aria-label, and
+                    two announcements of one number is worse than one. */}
+                <span className="pitch-strip-readout" ref={readoutRef} aria-hidden="true">+0.0%</span>
+            </div>
+            {track}
+            <div className="pitch-strip-scale" aria-hidden="true">
+                <span>&minus;{PITCH_RANGE}</span>
+                <span>+{PITCH_RANGE}</span>
             </div>
         </div>
     );

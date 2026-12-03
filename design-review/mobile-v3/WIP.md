@@ -1,6 +1,6 @@
 # Where we are — Stage 12.5
 
-**Updated 2026-12-03.** Branch `mobile-v3`. `main` still untouched at `1778e4b`
+**Updated 2026-12-03.** Steps 1 and 2 done; steps 3 and 4 remain. Branch `mobile-v3`. `main` still untouched at `1778e4b`
 until one merge at the end of Stage 12.
 
 ---
@@ -73,27 +73,112 @@ touch-action computed: pan-x (authored none; Draggable writes it inline)
 
 ---
 
-## Next: step 2 — the horizontal strip in the sheet
+## Done: step 2 — the horizontal strip in the sheet
 
-1. Render `PitchFader` horizontally inside the sheet, below the deck. Needs an
-   `orientation` prop — **deliberately not added in step 1**, because a branch
-   nothing exercises is how bugs ship.
-2. Hide the plinth's fader on touch UI only (`useTouchUI()` /
-   `data-pocket-player` already carry that decision into CSS). Owner confirmed
-   option (a): the plinth loses its fader on phones, desktop unchanged.
-3. Add the `+0.0%` readout, tick marks with a centre detent, double-tap reset.
-4. Target **~329px of travel** inside the sheet's 361px — 20.6px per 1%
-   against the phone's current 6.8.
-5. New `fader-strip.mjs`: travel per percent, hit target >=44px, a horizontal
-   drag changing pitch, **and a vertical drag on the handle moving the sheet
-   instead of the pitch** — the proof the axes no longer fight. Plus readout
-   contrast in both themes from computed styles.
-6. This is also where `fader-touch.mjs DEVICE=<phone>` becomes runnable: it
-   needs the sheet opened first, which needs a picked track, which needs
-   mocked API routes (copy the pattern from `pocket-player.mjs`).
+The control the owner asked for: pitch off the plinth, into the sheet, below
+the deck. Screenshots in `design-review/screenshots/mobile-v3-strip-{dark,light}.png`
+and `-strip-detail-{dark,light}.png`.
 
-Then **step 3** — D44's `[data-sheet-no-pull]` hit-test on the platter and the
-new strip; and **step 4** — revisit bend-vs-latch (D41) on the real thing.
+### The three complaints, answered with numbers
+
+| | Complaint | Was | Now |
+|---|---|---|---|
+| A | "really difficult to play with" | 108.2px travel, **6.8px per 1%** | 301px travel, **18.8px per 1%** |
+| B | "...and slide the window up and down" | one finger moved pitch **and** the sheet (D44) | vertical moves the sheet only, horizontal moves pitch only |
+| C | "i dont like how the slider looks" | a 2px track in an 18px slot | a full-width strip with a label, a live `+0.0%` readout, ticks, a centre detent and a scale |
+
+**B is the one that matters, and it is structural rather than arbitrated.**
+Draggable writes `touch-action` inline from its `type`, so `type: "x"` gives
+the handle `pan-y` and the browser keeps vertical gestures. Measured: a 140px
+downward drag *on the fader handle* moves the sheet 0 → 140px while pitch
+stays at 0.0.
+
+There is deliberately **no `data-sheet-no-pull`** on the strip, and the first
+draft had one. `bottom-sheet.jsx` arms on pointerdown at scroll-top but only
+commits to a pull once `dy >= PULL_THRESHOLD`, so a horizontal drag leaves it
+"undecided" and the sheet never moves — and a genuinely vertical swipe over
+the strip *should* dismiss the sheet. The platter still needs the opt-out,
+which is step 3.
+
+### How it is wired
+
+- `turntable.jsx` calls `useTouchUI()` and renders **exactly one** fader:
+  `fader("vertical")` inside the plinth, or `fader("horizontal")` as a
+  **sibling** of the plinth. One `fader()` definition, two call sites, so the
+  wiring cannot drift between them.
+- `.turntable` becomes a flex column when the strip is present, and the 7:5
+  box moves to `.turntable-plinth`. Every absolutely-positioned deck part is a
+  child of the plinth, so all of their percentage geometry still resolves
+  against the box it always did.
+- The CSS is keyed on `:has(> [data-orientation="horizontal"])`, **not** a
+  media query. `useTouchUI()` is the decision and the strip's presence *is*
+  that decision — a breakpoint repeated in CSS would be a second source of
+  truth free to disagree, which is exactly how the galaxy-tab test broke in
+  12.3 (`usesHamburger()` at <=900 against a JS gate at <=768).
+- The readout is written as `textContent` from the control's one
+  value-changed funnel, never React state: it fires every frame of a drag.
+
+### Verified — `fader-strip.mjs`, 8/8
+
+```
+1   one fader, horizontal, below the plinth    faders=1, plinth slot gone
+1b  fits the sheet column, nothing clipped     361px in a 361px column
+2   travel and a 44px target                   handle 32x24, hit 44x44,
+                                               301px travel = 18.8px per 1%
+3   horizontal drag moves PITCH only           +60px -> 3.2%, sheet y unchanged
+4   vertical drag moves the SHEET only         140px down -> sheet 0->140,
+                                               pitch 0->0, touch-action pan-y
+5   the readout tracks, spring included        +0.0% -> -2.7% -> +0.0%
+6   readout contrast, both themes              6.35:1 dark, 4.64:1 light
+7   keyboard on the new axis, self-centres     6x ArrowRight -> +0.6%,
+                                               handle +11px, back to 0
+```
+
+Plus, unchanged: `fader-touch.mjs` desktop output **byte-identical to step 1**,
+`test:chromium` **139 passed**, `pocket-player.mjs` 16/16, `sheet-gesture.mjs`
+4/4, `hero-deck-timing.mjs` 2/2, lint **7/2**, build CSS 88.33 -> 90.57 kB.
+
+### Two things the instrument caught that looking would not have
+
+- **The readout was at 3.52:1 in light theme.** The vertical fader sits in a
+  recessed near-black slot, which is right for a plinth moulding and wrong
+  the moment text sits on it — and it measured 7.8:1 in *dark*, which is how
+  a failure like this hides. The strip has its own surface now. Light is
+  **4.64:1**: it passes AA with very little headroom, and 6% tint is as dark
+  as that panel can go.
+- **Then the contrast check itself was wrong.** It took "the first
+  non-transparent background" as the backdrop, so a 6%-alpha panel was read
+  as opaque — reporting a near-white backdrop inside a dark theme. It
+  composites the ancestor chain now.
+
+### Deferred out of step 2, on purpose
+
+**Double-tap to reset.** The plan listed it, and it is meaningless while the
+fader is a pitch *bend*: it springs back to 0 on release, so a control that
+resets itself in 400ms does not need a reset button. It belongs with **step
+4**, where bend-vs-latch (D41) is decided. If that goes to latch, the reset
+becomes necessary; if it stays a bend, it never was.
+
+---
+
+## Next: step 3 — D44's hit-test on the platter
+
+`bottom-sheet.jsx` still arms its pull on **any** pointerdown at scroll-top,
+and the platter's scratch gesture (`handleScratchDown`) is inside the sheet at
+the top with real vertical travel — drag the record downward today and the
+sheet comes with it. Add the opt-out D44 records:
+
+```js
+if (event.target.closest("[data-sheet-no-pull]")) { mode = null; return; }
+```
+
+on the platter. **Not** `stopPropagation()` on the control: Draggable binds at
+the document level, so that would break the control instead of the sheet.
+Verified by extending `fader-in-sheet.mjs`, which already reproduces the
+conflict, to cover the platter.
+
+Then **step 4** — revisit bend-vs-latch (D41) on the real thing, now that
+there is 3x the travel and a visible scale.
 
 ---
 

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useCallback } from "react";
 import { useGSAP } from "@gsap/react";
 import { gsap } from "../lib/gsap.js";
 import useReducedMotion from "../hooks/use-reduced-motion.js";
+import useTouchUI from "../hooks/use-touch-ui.js";
 import VinylRecord from "./vinyl-record.jsx";
 import StrobeRing from "./strobe-ring.jsx";
 import PitchFader, { PITCH_RETURN_SECONDS, PITCH_RETURN_EASE } from "./pitch-fader.jsx";
@@ -98,6 +99,12 @@ const SCRATCH_MIN_RADIUS_RATIO = 0.16;
 
 export default function Turntable({ track = null }) {
     const reduced = useReducedMotion();
+    // Decides where this deck's pitch fader lives. On touch UI the deck is
+    // inside the Pocket Player's sheet, the plinth's slot is too short and too
+    // narrow to play with (measured: 6.8px per 1%), and a vertical control
+    // fights the sheet's own vertical pull. The same hook and the same query
+    // that put the deck in the sheet in the first place.
+    const touchUI = useTouchUI();
 
     const rootRef = useRef(null);
     const spinRef = useRef(null);
@@ -1010,6 +1017,22 @@ export default function Turntable({ track = null }) {
         });
     }, { scope: rootRef, dependencies: [showsPauseGlyph, reduced] });
 
+    // One definition, two call sites, so the wiring cannot drift between the
+    // plinth's slot and the sheet's strip. Only `orientation` differs — what a
+    // pitch change MEANS is identical in both places, which is the whole
+    // reason the control was extracted.
+    const fader = (orientation) => (
+        <PitchFader
+            orientation={orientation}
+            reduced={reduced}
+            disabled={!track}
+            label={track ? `Pitch — ${track.title}` : "Pitch"}
+            onPress={handlePitchPress}
+            onPitch={applyPitchLive}
+            onRelease={settlePitch}
+        />
+    );
+
     return (
         <div className="turntable" ref={rootRef} data-deck-state={deckState}>
             <div className="turntable-plinth">
@@ -1020,14 +1043,7 @@ export default function Turntable({ track = null }) {
                     button below. The ticks and the decorative handle carry
                     their own aria-hidden inside PitchFader; the native range
                     input is the one real control there. */}
-                <PitchFader
-                    reduced={reduced}
-                    disabled={!track}
-                    label={track ? `Pitch — ${track.title}` : "Pitch"}
-                    onPress={handlePitchPress}
-                    onPitch={applyPitchLive}
-                    onRelease={settlePitch}
-                />
+                {!touchUI && fader("vertical")}
 
                 {/* aria-hidden moved OFF this container and onto the decorative
                     children individually: aria-hidden on an ancestor cannot be
@@ -1123,6 +1139,14 @@ export default function Turntable({ track = null }) {
                     </div>
                 </div>
             </div>
+
+            {/* The strip is a SIBLING of the plinth, not a child of it: on
+                touch UI .turntable becomes a column (see main.scss) so the
+                control sits BELOW the deck in the sheet, which is where the
+                owner asked for it and the only place it has 329px to work
+                with. Inside the plinth it would be bound by the plinth's own
+                7:5 aspect box. Exactly one fader is rendered either way. */}
+            {touchUI && fader("horizontal")}
 
             {errorMessage && (
                 <p className="turntable-error" role="status">{errorMessage}</p>

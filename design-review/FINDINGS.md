@@ -4235,6 +4235,33 @@ change to where a component *lives*, not just to what it does.
 
 ---
 
+### B78 — the tonearm overflows the sheet's scroller by 2px — **OPEN, pre-existing, low severity**
+
+Found while measuring the pitch strip, and **not caused by it** — verified by
+stashing Stage 12.5 step 2 and re-measuring: identical.
+
+```
+.sheet-scroll   clientWidth 393   scrollWidth 395
+offender        div.turntable-tonearm   right = 395.0
+```
+
+The tonearm's bearing is positioned at 91% of the plinth's width and sticks
+out past the plinth's corner by design — that is the look. Inside the sheet
+the plinth is flush with the scroller's 16px padding, so those 2px land
+outside it.
+
+Consequences are small, which is why this is recorded rather than fixed
+inside step 2: the element is `aria-hidden` and decorative, and 2px is below
+the threshold where a horizontal scrollbar appears on iOS. But it is real
+overflow in a scroll container, and `fader-strip.mjs` case 1b now names it
+explicitly so the strip is never blamed for it.
+
+Worth fixing when the deck's geometry is next open — either a couple of px of
+inline padding on `.sheet-deck-stage`, or pulling the bearing in. Not worth
+touching the deck's percentage geometry for on its own.
+
+---
+
 ## 5. Design problems — these need a direction decision
 
 ### B73 — `#my-taste`'s artist rows scrolled vertically as well as horizontally — **FOUND AND FIXED (2026-09-01, Stage 5)**
