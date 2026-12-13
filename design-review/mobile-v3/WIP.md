@@ -1,6 +1,6 @@
 # Where we are — Stage 12.5
 
-**Updated 2026-12-13.** Steps 1, 2, 2.5 and 3 done; **step 4** is all that remains of 12.5. Branch `mobile-v3`. `main` still untouched at `1778e4b`
+**Updated 2026-12-13. Stage 12.5 is COMPLETE** — steps 1, 2, 2.5, 3 and 4 all closed. **Stage 12.6 is next.** Branch `mobile-v3`. `main` still untouched at `1778e4b`
 until one merge at the end of Stage 12.
 
 ---
@@ -364,20 +364,82 @@ half took the prescribed fix.
 
 ---
 
-## Next: step 4 — bend vs latch (D41), the last of 12.5
+## Done: step 4 — bend vs latch (D41), decided on the phone
 
-A decision, not a build, and it needs a real thumb. The fader is a **bend**
-today: release it and it springs back to 0 over
-`PITCH_RETURN_SECONDS` (0.4s). A **latch** stays where it is put.
+**A decision, not a build, and it came out as "no change".** The owner tried
+the strip on the real device and kept the **bend**: release the fader and it
+springs back to 0 over `PITCH_RETURN_SECONDS` (0.4s).
 
-What changed since D41 was raised, and why it is worth re-asking now: the strip
+This was deliberately left to be decided *here* rather than argued on paper,
+because step 2 changed the facts the original argument rested on — the strip
 has **3x the travel** (18.8px per 1%, up from 6.8), a live `+0.0%` readout and
-a visible scale. The argument for a bend was partly that fine values were
-unholdable at 6.8px per 1%.
+a visible scale, so "fine values are unholdable at 6.8px per 1%" stopped being
+true. Re-asked on that basis; the owner still chose the bend.
 
-**Double-tap to reset rides on this decision** and was deliberately deferred
-out of step 2. On a bend it is meaningless — a control that resets itself in
-400ms does not need a reset button. On a latch it becomes necessary.
+**So no code changed, and `PITCH_RETURN_SECONDS` / `PITCH_RETURN_EASE` keep
+their split across `pitch-fader.jsx` and `turntable.jsx`** — the control tweens
+the handle home over that window, the deck settles platter and audio over the
+same one, and the halves must stay in agreement (step 1 note 1).
+
+### Double-tap-to-reset is CUT, not deferred
+
+It was listed in `pitch-fader-plan.md` and held out of step 2 pending exactly
+this decision. The reasoning then was that a control returning itself to 0 in
+400ms has nothing for a reset gesture to do; with the bend confirmed, that
+reasoning stands. **It is not outstanding work** — anyone reading the old plan
+should not go looking for it.
+
+Recorded as **decision 15** in PLAN.md §10, and **D41 is closed** in
+FINDINGS.md.
+
+---
+
+## Stage 12.5 — the whole stage, in one place
+
+| Step | What | Outcome |
+|---|---|---|
+| 1 | `pitch-fader.jsx` extracted | no behaviour change; `fader-touch.mjs` byte-identical |
+| 2 | horizontal strip in the sheet | **6.8 -> 18.8px per 1%**; `fader-strip.mjs` 8/8 |
+| 2.5 | a pick raises the **dock**, not the sheet | reversed 12.3; `pick-opens-dock.mjs` 8/8 |
+| 3 | `[data-sheet-no-pull]` on the platter | **D44 closed**; `platter-in-sheet.mjs` 4/4, reverse-tested |
+| 4 | bend vs latch | **bend kept**; D41 closed, double-tap **cut** |
+
+Two of the four steps came from the owner on a real phone rather than from the
+plan, and both were things no instrument had caught: the pick that skipped the
+drop, and — earlier in the stage — the fader being "really difficult to play
+with". That is the argument for 12.7's real-device pass being a step in its own
+right rather than a formality.
+
+Three instruments were wrong at some point in this stage, each in a different
+way, and all three were caught by a control rather than by inspection:
+
+- `fader-touch.mjs` printed `+/-8%` from a **hardcoded constant** — exposed by
+  halving `PITCH_RANGE` and watching the reading halve while the label did not.
+- `hero-deck-timing.mjs` started passing **vacuously** (0 of 0 samples) the
+  moment the pick stopped opening the sheet.
+- `platter-in-sheet.mjs` **swallowed its own setup error** with
+  `.catch(() => {})` and blamed the deck's state.
+
+`fader-in-sheet.mjs` is superseded (**B79**) and `fader-touch.mjs` was stale
+for two stages (**B77**). The lesson is cheap to state and was expensive to
+learn three times: **an assertion without a control is not a measurement.**
+
+---
+
+## Next: Stage 12.6 — the hero resize and the skyline
+
+From PLAN.md §3 and §4, all AGREED:
+
+- **The resize table** — name 40 -> 31, search 72 -> 52, deck 250 -> 200,
+  gap 28 -> 20.
+- **The skyline toned down** — 38% lit -> **15-20%**, via a lower ceiling and a
+  thinner grid, not an opacity change.
+- **Wax-coloured note particles** — the track's own hue (decision 9, against my
+  recommendation). **Cut if `perf-trace.mjs` at 4x CPU throttle shows frame
+  loss** — that is a measured gate, not a judgement call, and the hero already
+  runs the skyline canvas.
+
+Then **12.7**: the real-device pass, and **one merge to `main`**.
 
 ---
 

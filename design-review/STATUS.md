@@ -1,6 +1,37 @@
 # Project Status — diegodamian.com
 
-**Updated:** 2026-11-27 (**Stage 12.4 part 2** — the hero has a deck again: a
+**Updated:** 2026-12-13 (**Stage 12.5 — the pitch fader strip, and two
+corrections from the owner's real phone.** The fader left `turntable.jsx` as
+`pitch-fader.jsx` (gesture + geometry only; the deck keeps what a pitch change
+*means*) and became a **horizontal strip below the deck in the sheet**:
+**18.8px per 1%**, up from 6.8 — 3x the travel, with a live `+0.0%` readout,
+ticks, a centre detent and a scale. Readout contrast 6.35:1 dark / 4.64:1
+light, measured by compositing the alpha chain rather than guessing at the
+backdrop.
+
+Then the real device found two things no instrument had. **A crate pick no
+longer opens the sheet** — it loads the deck and raises the dock, and the
+sheet opens only on a deliberate tap. Auto-raising it had been *skipping the
+record drop*, because the hero deck defers its drop while covered, so the two
+fixes were cancelling out; it also stopped the page scrolling dead. That
+reverses Stage 12.3, whose justification 12.4's hero deck had already removed.
+And **`[data-sheet-no-pull]` on the platter** closes **D44**: a downward
+scratch no longer drags the sheet with it (0 → 140px before, 0 → 0 after,
+reverse-tested against stashed source).
+
+**D41 is decided: the fader stays a *bend***, springing back to 0 in 0.4s, so
+double-tap-to-reset is **cut** rather than deferred — a control that resets
+itself does not need a reset. That completes 12.5.
+
+New instruments: `fader-strip.mjs` 8/8, `pick-opens-dock.mjs` 8/8,
+`platter-in-sheet.mjs` 4/4. `hero-deck-timing.mjs` rewritten after it started
+passing *vacuously*. `pocket-player.mjs` 16/16, 139 Playwright passing, lint
+7/2. CSS 88.33 → 90.60 kB. **B79** recorded (`fader-in-sheet.mjs` superseded),
+**B78** still open. Branch `mobile-v3`, **not merged** — `main` is still at
+`1778e4b`, by the owner's standing instruction, until one merge at the end of
+Stage 12.)
+
+**Previously:** 2026-11-27 (**Stage 12.4 part 2** — the hero has a deck again: a
 small **Snow White** deck, not a second `<Turntable>`, that mirrors the real
 one and opens the sheet. The sheet gained a body: art, title, artist and a
 preview position written to a CSS custom property from rAF rather than

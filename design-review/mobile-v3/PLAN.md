@@ -605,6 +605,7 @@ Everything that was open is now answered. Dated 2026-11-30.
 | 12 | Sequencing | **Merge first, then the queue** |
 | 13 | Plinth keeps a fader on phones? | **No** — removed on touch UI, desktop unchanged |
 | 14 | Does a crate pick open the sheet? | **No** — it loads the deck and raises the dock; the sheet opens only on a deliberate tap |
+| 15 | Pitch bend or latch? (D41) | **Bend** — springs back to 0 in 0.4s. Double-tap-to-reset is **cut**, not deferred |
 
 Two of these went against my recommendation (3 was mine, 9 was not), and one
 of mine was simply wrong (`+` starting an empty deck, §6.4).
@@ -638,7 +639,8 @@ reason by one stage.
 Nothing blocking. Two things deliberately left to be decided **on the real
 thing** rather than on paper:
 
-- **Pitch bend vs latch** (D41, §2 step 4) — revisit after the strip exists,
-  because 3× the travel and a visible reset change the argument.
+- ~~**Pitch bend vs latch** (D41, §2 step 4)~~ — **decided 2026-12-13: a bend.**
+  Re-asked on the real phone once the strip existed, exactly as planned; the
+  owner kept the bend even with 3× the travel. Double-tap-to-reset is cut.
 - **Whether the notes survive** (§5) — they are cut if `perf-trace.mjs` at 4×
   throttle shows frame loss.

@@ -1263,7 +1263,26 @@ weaker one for that section.
 
 ---
 
-### D41 — the pitch fader already works on touch; what is undecided is whether a phone wants a pitch *bend* or a *latching* fader — **OPEN, owner call, carry into Stage 12.4**
+### D41 — the pitch fader already works on touch; what is undecided is whether a phone wants a pitch *bend* or a *latching* fader — **DECIDED (2026-12-13): a BEND**
+
+**Owner's call, made on the real phone at the end of Stage 12.5**, which is
+where this was deliberately left to be decided rather than argued on paper.
+The fader **stays a bend**: release it and it springs back to 0 over
+`PITCH_RETURN_SECONDS` (0.4s).
+
+The decision was re-asked at that point and not before, because step 2 changed
+the facts the original argument rested on — the strip has **3x the travel**
+(18.8px per 1%, up from 6.8), a live readout and a visible scale, so "fine
+values are unholdable" was no longer true. The owner still chose the bend.
+
+**Consequence: double-tap-to-reset is CUT, not deferred.** It was listed in
+`pitch-fader-plan.md` and held out of step 2 pending this decision, on the
+grounds that a control which returns itself to 0 in 400ms has nothing for a
+reset gesture to do. With the bend confirmed, that reasoning stands and the
+gesture is dropped — it is not outstanding work.
+
+Everything below is the original finding, kept for the reasoning.
+
 
 Raised by the owner on 2026-11-27 as "a pitch slider to go up and down so we can
 use it on mobile devices". The useful finding is that **most of it already
