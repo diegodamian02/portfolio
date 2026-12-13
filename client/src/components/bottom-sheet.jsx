@@ -247,6 +247,49 @@ export default function BottomSheet({ open, onClose, label = "Now playing", chil
 
         const onPointerDown = (event) => {
             if (!event.isPrimary) return;
+
+            // ---- D44: a control inside the sheet can opt OUT of the pull ---
+            //
+            // The deck is a child of .sheet-scroll and sits at its top, so a
+            // downward drag on the PLATTER is also a downward drag from
+            // scroll-top. Without this, one finger scratches the record and
+            // drags the sheet at the same time; a long enough pull dismisses
+            // the sheet in the middle of a scratch.
+            //
+            // A HIT-TEST AT ARM TIME, not another threshold. The gesture is
+            // never armed, so there is no "undecided" phase to lose a race
+            // in and no dy to compare.
+            //
+            // Three things this is deliberately NOT:
+            //
+            //   * not `stopPropagation()` on the control — Draggable binds at
+            //     the DOCUMENT level, so stopping propagation to fix the
+            //     sheet breaks the control instead, trading one broken
+            //     gesture for another;
+            //   * not a tag-name sniff for <button>/<input> — the platter's
+            //     real target is a <div>, so that would miss the one control
+            //     that demonstrates the bug;
+            //   * not opt-IN. Pull-to-dismiss from the content is the default
+            //     and stays the default; a control says so for itself.
+            //
+            // `mode = null` is the same state a scrolled-content pointerdown
+            // produces, and it means this handler stays out of the way for
+            // the rest of the gesture. Note that touch-action is already
+            // "none" on the scroller at scroll-top, so "the browser owns it"
+            // resolves to "nobody but the control owns it" — which is exactly
+            // what a scratch wants.
+            //
+            // NOT on the pitch strip, on purpose. Draggable gives it
+            // `touch-action: pan-y` from `type: "x"`, so a vertical swipe
+            // there never moves the pitch, and over a horizontal control a
+            // vertical swipe SHOULD dismiss the sheet (fader-strip.mjs
+            // case 4 asserts that as a pass).
+            if (event.target instanceof Element
+                && event.target.closest("[data-sheet-no-pull]")) {
+                mode = null;
+                return;
+            }
+
             startY = event.clientY;
             startTop = scroller.scrollTop;
             mode = startTop <= AT_TOP ? "undecided" : null;

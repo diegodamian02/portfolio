@@ -1,6 +1,6 @@
 # Where we are — Stage 12.5
 
-**Updated 2026-12-13.** Steps 1, 2 and 2.5 done; steps 3 and 4 remain. Branch `mobile-v3`. `main` still untouched at `1778e4b`
+**Updated 2026-12-13.** Steps 1, 2, 2.5 and 3 done; **step 4** is all that remains of 12.5. Branch `mobile-v3`. `main` still untouched at `1778e4b`
 until one merge at the end of Stage 12.
 
 ---
@@ -276,25 +276,108 @@ so the verdict is not read as a live failure.
 
 ---
 
-## Next: step 3 — D44's hit-test on the platter
+## Done: step 3 — D44's opt-out on the platter
 
-`bottom-sheet.jsx` still arms its pull on **any** pointerdown at scroll-top,
-and the platter's scratch gesture (`handleScratchDown`) is inside the sheet at
-the top with real vertical travel — drag the record downward today and the
-sheet comes with it. Add the opt-out D44 records:
+The deck is a child of `.sheet-scroll` and sits at its top, and
+`bottom-sheet.jsx` armed its pull on **any** `pointerdown` from scroll-top. So
+a downward scratch on the record was also a downward drag from scroll-top: one
+finger turned the platter *and* dragged the sheet, and a long enough pull
+dismissed the sheet mid-scratch.
 
-```js
-if (event.target.closest("[data-sheet-no-pull]")) { mode = null; return; }
+### The change — two lines of behaviour
+
+```
+client/src/components/bottom-sheet.jsx   hit-test at arm time in onPointerDown
+client/src/components/turntable.jsx      data-sheet-no-pull="" on .turntable-platter
 ```
 
-on the platter. **Not** `stopPropagation()` on the control: Draggable binds at
-the document level, so that would break the control instead of the sheet.
-Verified by extending `fader-in-sheet.mjs` to cover the platter — note that
-its *fader* verdict is superseded (B79), but its plinth measurements are still
-the reference, which is why it was kept rather than deleted.
+```js
+if (event.target instanceof Element
+    && event.target.closest("[data-sheet-no-pull]")) { mode = null; return; }
+```
 
-Then **step 4** — revisit bend-vs-latch (D41) on the real thing, now that
-there is 3x the travel and a visible scale.
+Three things it deliberately is not, all three recorded in D44 before the
+build:
+
+- **not `stopPropagation()`** on the control — Draggable binds at the
+  **document** level, so stopping propagation to fix the sheet breaks the
+  control instead, trading one broken gesture for another;
+- **not a tag-name sniff** for `<button>`/`<input>` — the platter's real target
+  is a `<div>`, so that would miss the one control that demonstrates the bug;
+- **not opt-in.** Pull-to-dismiss from the content is the default and stays the
+  default; a control says so for itself.
+
+**Only the platter.** Inside the sheet there are exactly two drag-capable
+things — checked, not assumed: the pitch strip's `Draggable` and the platter's
+`onPointerDown`. The tonearm is not draggable. The strip gets **no** opt-out,
+because `Draggable` gives it `touch-action: pan-y` from `type: "x"` and a
+vertical swipe over a horizontal control *should* dismiss the sheet.
+
+### Verified — `platter-in-sheet.mjs`, NEW, 4/4 — and reverse-tested
+
+```
+                                  without the fix   with the fix
+1  downward scratch, sheet y      0 -> 140  FAIL    0 -> 0   PASS
+2  control: the platter turned    -278deg   PASS    -278deg  PASS
+3  control: header still dismisses y -> 300 PASS    y -> 300 PASS
+4  the strip still yields to it    y -> 140 PASS    y -> 140 PASS
+```
+
+The reverse test (stash both source files, re-run) is the part that makes case
+1 mean anything — it reproduces D44's exact 140px figure against unfixed code.
+And cases 2–4 passing *identically either way* is what shows the fix is
+**surgical** rather than merely effective: "the sheet did not move" is
+otherwise satisfied by a dead platter (2) or a pull broken outright (3).
+
+### What the instrument caught about itself
+
+Case 2 failed on the first run with `deck=STOPPED_LOADED`, and the fix was not
+at fault. The script paused the deck through the **dock's** transport, but the
+dock is hidden while the sheet is up (`shown = track && !sheetOpen`), so the
+click did nothing — and `.catch(() => {})` swallowed the error, letting the
+12-second preview play out to `STOPPED_LOADED`, which `handleScratchDown`
+correctly refuses. It uses the deck's own `.turntable-start-button` now, drives
+the state machine explicitly (replay -> PLAYING -> pause -> PAUSED), and
+**throws instead of swallowing**, since swallowing is what hid the cause.
+
+The deck is paused before every scratch on purpose: a *playing* platter rotates
+on its own, so "the platter moved" would pass without the scratch doing
+anything at all.
+
+### Verified — the rest
+
+| | |
+|---|---|
+| `platter-in-sheet.mjs` | **4/4** (new, reverse-tested) |
+| `pick-opens-dock.mjs` | **8/8** |
+| `pocket-player.mjs` | **16/16** |
+| `fader-strip.mjs` | **8/8** |
+| `sheet-gesture.mjs` | **4/4** |
+| `hero-deck-timing.mjs` | **2/2** |
+| `npm run test:chromium` | **139 passed, 43 skipped** |
+| `npm run lint` | **7 errors / 2 warnings — baseline** |
+| `npm run build` | JS 580.86 -> **580.97 kB** (the hit-test). CSS **90.60 kB unchanged** |
+
+**D44 is now closed** in FINDINGS.md, in two halves a stage apart: the fader
+half *dissolved* when step 2 made the control horizontal, and only the platter
+half took the prescribed fix.
+
+---
+
+## Next: step 4 — bend vs latch (D41), the last of 12.5
+
+A decision, not a build, and it needs a real thumb. The fader is a **bend**
+today: release it and it springs back to 0 over
+`PITCH_RETURN_SECONDS` (0.4s). A **latch** stays where it is put.
+
+What changed since D41 was raised, and why it is worth re-asking now: the strip
+has **3x the travel** (18.8px per 1%, up from 6.8), a live `+0.0%` readout and
+a visible scale. The argument for a bend was partly that fine values were
+unholdable at 6.8px per 1%.
+
+**Double-tap to reset rides on this decision** and was deliberately deferred
+out of step 2. On a bend it is meaningless — a control that resets itself in
+400ms does not need a reset button. On a latch it becomes necessary.
 
 ---
 

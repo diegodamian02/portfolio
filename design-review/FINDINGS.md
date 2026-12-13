@@ -3904,7 +3904,7 @@ rule generalises.
 
 ---
 
-### D44 — the sheet's pull-to-dismiss claims downward drags on controls inside it, so the pitch fader and the sheet both move at once — **OPEN, reproduced, for Stage 12.4**
+### D44 — the sheet's pull-to-dismiss claims downward drags on controls inside it, so the pitch fader and the sheet both move at once — **FIXED (2026-12-13, Stage 12.5 step 3)**
 
 Reported by the owner on 2026-11-27, right after 12.3 landed: *"the pitch
 fader has a weird behavior when you scroll up and down because of the pop up
@@ -3969,6 +3969,55 @@ fader instead — trading one broken gesture for another.
 **Also check at the same time:** the platter's scratch gesture
 (`handleScratchDown`) has the same shape and the same exposure, and is not
 covered by the reproduction above.
+
+---
+
+#### Fixed — 2026-12-13, Stage 12.5 step 3
+
+Resolved **in two halves, a stage apart**, and the halves are worth keeping
+distinct because only one of them was the fix written above.
+
+**The fader half dissolved rather than being fixed.** Step 2 made the fader a
+horizontal strip, and `Draggable` writes `touch-action` inline from its `type`
+— `type: "x"` gives the handle `pan-y`. So down is no longer a pitch axis at
+all, and over a horizontal control a downward swipe *should* dismiss the
+sheet. The strip therefore has **no** `data-sheet-no-pull`, deliberately. This
+is why the original reproduction script now reports a false alarm (**B79**).
+
+**The platter half got the fix as prescribed.** `[data-sheet-no-pull]` on
+`.turntable-platter`, hit-tested at arm time in `bottom-sheet.jsx`'s
+`onPointerDown`:
+
+```js
+if (event.target instanceof Element
+    && event.target.closest("[data-sheet-no-pull]")) { mode = null; return; }
+```
+
+Not `stopPropagation()` (Draggable binds at the document level, so that breaks
+the control instead), not a tag-name sniff (the platter's target is a `<div>`),
+and not opt-in (pull-from-content stays the default).
+
+**Measured — `design-review/mobile-v3/platter-in-sheet.mjs`, 4/4, and
+reverse-tested by stashing both source files:**
+
+```
+                                  without the fix   with the fix
+1  downward scratch, sheet y      0 -> 140  FAIL    0 -> 0   PASS
+2  control: the platter turned    -278deg   PASS    -278deg  PASS
+3  control: header still dismisses y->300   PASS    y->300   PASS
+4  the strip still yields to it    y->140   PASS    y->140   PASS
+```
+
+Cases 2–4 pass identically either way, which is what shows the fix is
+**surgical** rather than merely effective — "the sheet did not move" would
+otherwise be satisfied by a dead platter (2) or by a pull broken outright (3).
+
+One thing worth knowing for the next control that opts out: `mode = null` is
+the same state a scrolled-content pointerdown produces, and `touch-action` is
+already `none` on the scroller at scroll-top. So "the browser owns it" resolves
+to "nobody but the control owns it", which is exactly what a scratch wants —
+but a control that expected *native scrolling* to take over would need more
+than this attribute.
 
 ### B69 — `.home` rendered 180px taller than one screen: `content-box` `height: 100vh` + padding — **FOUND AND FIXED, desktop one-screen fit pass (2026-08-28)**
 

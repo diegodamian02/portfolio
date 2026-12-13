@@ -1106,6 +1106,18 @@ export default function Turntable({ track = null }) {
                     <div
                         className="turntable-platter"
                         ref={platterRef}
+                        // D44, Stage 12.5 step 3. Inside the bottom sheet the
+                        // deck sits at the top of .sheet-scroll, so a downward
+                        // scratch is also a downward drag from scroll-top and
+                        // the sheet used to follow the finger. This opts the
+                        // platter out of the sheet's pull-to-dismiss; the
+                        // hit-test that reads it is in bottom-sheet.jsx's
+                        // onPointerDown, which explains why it is an attribute
+                        // rather than stopPropagation() or a tag-name test.
+                        //
+                        // Harmless on desktop: nothing looks for the attribute
+                        // outside the sheet, so this is inert there.
+                        data-sheet-no-pull=""
                         onPointerDown={handleScratchDown}
                         onPointerMove={handleScratchMove}
                         onPointerUp={handleScratchUp}
