@@ -47,11 +47,17 @@ test('search returns results and picking one loads the deck', async ({ page }, t
   // The panel is gone once a pick is made.
   await expect(page.locator('.record-crate-card')).toHaveCount(0, { timeout: 5000 });
 
-  // Stage 12.3 — on touch/narrow the pick also RAISES THE SHEET, because that
-  // is where the deck now is. Without this the drop would play out offscreen
-  // and the pick would look like it did nothing.
+  // Stage 12.5 — on touch/narrow the pick raises the DOCK and leaves the sheet
+  // SHUT. 12.3 opened the sheet here, because the deck lived only inside it
+  // and a pick that left it closed played the drop offscreen; 12.4's hero deck
+  // gave the drop somewhere visible to land, so the modal is no longer the
+  // price of seeing the pick land. The deck stays mounted behind the closed
+  // sheet — BottomSheet renders its children either way — which is what keeps
+  // the dock's transport working before the sheet is ever opened.
   if (await usesPocketPlayer(page)) {
-    await expect(page.locator('.sheet-root')).toHaveAttribute('data-open', '', { timeout: 5000 });
+    await expect(page.locator('.player-dock')).toHaveAttribute('data-shown', '', { timeout: 5000 });
+    await expect(page.locator('.player-dock-title')).not.toBeEmpty();
+    await expect(page.locator('.sheet-root')).not.toHaveAttribute('data-open', '');
     await expect(page.locator('.sheet-deck-stage .turntable')).toHaveCount(1);
   }
 });

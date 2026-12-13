@@ -1,3 +1,19 @@
+// ===========================================================================
+// SUPERSEDED (Stage 12.5 step 2) — see FINDINGS B79. READ THIS BEFORE THE
+// VERDICT THIS SCRIPT PRINTS.
+// ===========================================================================
+// This was written for the VERTICAL fader on the plinth, where a downward drag
+// meant "lower the pitch" and the sheet stealing that gesture was D44. The
+// fader is now a HORIZONTAL strip, so down is not a pitch axis: Draggable
+// writes `touch-action: pan-y` inline from `type: "x"`, and a downward drag
+// SHOULD dismiss the sheet.
+//
+// So its "CONFLICT REPRODUCED" verdict is now describing the intended
+// behaviour. fader-strip.mjs case 4 asserts the same outcome as a PASS, and it
+// is the live test. Kept because it holds the only measurement of the
+// plinth-mounted fader, which step 3 (the platter's [data-sheet-no-pull]
+// opt-out) will want as a reference.
+// ===========================================================================
 // Stage 12.4 reproduction — the pitch fader fights the sheet's dismiss
 // gesture. Reported by the owner 2026-11-27 ("weird behavior when you scroll
 // up and down because of the pop up window"). Recorded, not yet fixed.

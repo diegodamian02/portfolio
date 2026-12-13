@@ -604,9 +604,34 @@ Everything that was open is now answered. Dated 2026-11-30.
 | 11 | The skyline while playing | **Tone to 15–20% lit**, lower ceiling + thinner grid |
 | 12 | Sequencing | **Merge first, then the queue** |
 | 13 | Plinth keeps a fader on phones? | **No** — removed on touch UI, desktop unchanged |
+| 14 | Does a crate pick open the sheet? | **No** — it loads the deck and raises the dock; the sheet opens only on a deliberate tap |
 
 Two of these went against my recommendation (3 was mine, 9 was not), and one
 of mine was simply wrong (`+` starting an empty deck, §6.4).
+
+**14 was added mid-stage, on 2026-12-13, and it reverses Stage 12.3.** The
+owner's report: *"whenever we select a song we totally skip the animation of
+the record player and instead we go to the menu with the turntable and the
+pitch fader. I think it would be better to only open the now playing tab when
+we select on it and allow the user to keep scrolling thru the site."*
+
+Both halves were the same cause — `sections/home.jsx` called `openSheet()` on
+every pick:
+
+- **The drop was skipped, not shown.** The sheet rises in 620ms over the hero,
+  and `hero-deck-preview.jsx` deliberately defers its drop while covered. That
+  deferral is itself a fix (the owner's earlier "popping" report), so the two
+  fixes were cancelling each other: covering the hero was the only reason the
+  drop had to be deferred, and deferring it was the only reason a pick looked
+  like a jump-cut to a control panel.
+- **It hijacked the visit.** A pick means "play this", not "take me to the
+  player". An `aria-modal` dialog stops the scroll dead.
+
+12.3's original justification was sound *at the time*: the deck lived only
+inside the sheet, so a pick that left the sheet shut played the whole
+choreography offscreen. **12.4's hero deck removed that justification** by
+giving the drop somewhere visible to land. The `openSheet()` call outlived its
+reason by one stage.
 
 ### Still genuinely undecided
 

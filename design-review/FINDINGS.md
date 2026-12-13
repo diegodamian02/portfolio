@@ -4262,6 +4262,37 @@ touching the deck's percentage geometry for on its own.
 
 ---
 
+### B79 — `fader-in-sheet.mjs` tests a conflict that is now the intended behaviour — **SUPERSEDED by `fader-strip.mjs`**
+
+The script reports `CONFLICT REPRODUCED — a downward drag on the fader also
+drags the sheet`, and it is correct about the facts and wrong about the
+verdict.
+
+It was written in Stage 12.4 for the **vertical** fader on the plinth, where a
+downward drag meant *lower the pitch* and the sheet stealing that gesture was
+D44. Stage 12.5 step 2 made the fader a **horizontal strip**, so down is no
+longer a pitch axis at all — Draggable writes `touch-action: pan-y` inline from
+`type: "x"`, and a downward drag *should* dismiss the sheet. `fader-strip.mjs`
+case 4 asserts exactly that outcome as a PASS:
+
+```
+4  vertical drag on the handle moves the SHEET, not the pitch
+   dragged DOWN 140px | sheet y 0 -> 140 | pitch 0 -> 0 | touch-action: pan-y
+```
+
+So the two scripts now assert opposite things about the same gesture, and the
+strip is the one that matches the design.
+
+Verified **not** caused by the 12.5 pick/dock change by stashing
+`sections/home.jsx` and re-running: the verdict is identical either way.
+
+Left in place rather than deleted, because it still holds the only measurement
+of the **plinth-mounted** fader's behaviour, which Stage 12.5 step 3 (the
+platter's `[data-sheet-no-pull]` opt-out) will want as a reference. Its header
+now says it is superseded, so the verdict is not read as a live failure.
+
+---
+
 ## 5. Design problems — these need a direction decision
 
 ### B73 — `#my-taste`'s artist rows scrolled vertically as well as horizontally — **FOUND AND FIXED (2026-09-01, Stage 5)**

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useEffect } from "react";
 import "../styles/main.scss";
 import Turntable from "../components/turntable.jsx";
 import RecordCrate from "../components/record-crate.jsx";
@@ -12,9 +12,7 @@ import { reportPlay } from "../lib/telemetry.js";
 import { onProgrammaticScrollChange } from "../lib/scroll.js";
 import usePlayerState from "../hooks/use-player-state.js";
 import useTouchUI from "../hooks/use-touch-ui.js";
-import {
-    closeSheet, getPlayerState, openSheet, setTrack,
-} from "../lib/player-state.js";
+import { closeSheet, getPlayerState, setTrack } from "../lib/player-state.js";
 
 // ---------------------------------------------------------------------------
 // Stage 12.3 — the deck has TWO HOMES, and which one it uses is the only
@@ -71,13 +69,6 @@ export default function Home() {
         }
     }), []);
 
-    // touchUI read through a ref inside `pick` below, so the crate's onSelect
-    // prop stays referentially stable across a breakpoint change — RecordCrate
-    // holds it in callbacks of its own, and a new function identity there is a
-    // re-subscription for no reason.
-    const touchUIRef = useRef(touchUI);
-    touchUIRef.current = touchUI;
-
     // A nav click closes the sheet.
     //
     // The navbar is z-index 1000 and the sheet is 80, so the bar stays
@@ -105,19 +96,6 @@ export default function Home() {
     useEffect(() => onProgrammaticScrollChange((active) => {
         if (active && getPlayerState().sheetOpen) closeSheet();
     }), []);
-
-    // Picking a record from the crate. On a phone this also raises the sheet,
-    // so the drop is visible — the deck is inside it.
-    //
-    // Order matters and is not arbitrary: setTrack() first, openSheet()
-    // second. setTrack is what changes `track.id` and starts the deck's
-    // choreography, and the sheet's own rise is 620ms against a ~1.6s drop, so
-    // the record is in the air while the sheet is still coming up. Opening
-    // first would be a sheet sitting open over an empty deck for a frame.
-    const pick = useCallback((record) => {
-        setTrack(record);
-        if (touchUIRef.current) openSheet();
-    }, []);
 
     const deck = <Turntable track={track} />;
 
@@ -148,7 +126,42 @@ export default function Home() {
                 <h1 className="hero-name">Diego Damian</h1>
                 <p className="hero-tagline">welcome to my playground</p>
             </div>
-            <RecordCrate onSelect={pick} />
+            {/* A PICK LOADS THE DECK. IT DOES NOT OPEN THE SHEET.
+                -------------------------------------------------------------
+                Stage 12.3 called openSheet() here too, and had a good reason
+                at the time: the deck lived ONLY inside the sheet, so a pick
+                that left the sheet shut played its whole 2.6s drop offscreen
+                and looked like it had done nothing.
+
+                Stage 12.4 removed that reason by giving the hero its own
+                standing deck (hero-deck-preview.jsx). 12.5 removes the call,
+                because auto-raising the sheet cost two things the owner
+                reported directly:
+
+                  1. THE DROP WAS SKIPPED, NOT SHOWN. The sheet rises in 620ms
+                     over the hero, and hero-deck-preview.jsx deliberately
+                     defers its drop while covered (that deferral is itself a
+                     fix — see its comment and hero-deck-timing.mjs). Net
+                     effect: picking a record swapped the animation for a
+                     control panel, and the deck revealed inside the sheet was
+                     already open and spinning.
+                  2. IT HIJACKED THE VISIT. A pick means "play this", not
+                     "take me to the player". A full-screen aria-modal dialog
+                     stops the scroll dead and has to be dismissed before the
+                     rest of the site can be read.
+
+                So the pick just sets the track. The dock appears on its own
+                (player-dock.jsx shows on `track && !sheetOpen`), the hero deck
+                drops where it can actually be watched, and the sheet opens
+                only on a deliberate tap — the dock, or the hero deck.
+
+                The real <Turntable> is untouched by this: BottomSheet renders
+                its children whether or not it is open, and parks itself with a
+                GSAP `y` transform rather than display:none, so the deck behind
+                a closed sheet stays mounted, measurable and audible. That is
+                what lets the dock's transport button work before the sheet has
+                ever been opened. */}
+            <RecordCrate onSelect={setTrack} />
 
             {touchUI
                 ? (

@@ -224,7 +224,15 @@ const { context, page } = await openPage('Pixel 7');
         `grid-template-areas=${grid.areas} (rows=${grid.rows})`);
 }
 
-// ---- 4. a crate pick loads the deck and raises the sheet -------------------
+// ---- 4. a crate pick loads the deck and raises the DOCK --------------------
+//
+// REVERSED IN 12.5, and this check used to assert the opposite. Through 12.3
+// and 12.4 a pick called openSheet(), because the deck lived only in the sheet
+// and a pick that left it shut played its drop offscreen. 12.4's hero deck
+// removed that reason; the owner then reported the two costs that remained —
+// the drop was skipped (hero-deck-preview.jsx defers while covered) and the
+// modal stopped the scroll. A pick now loads the deck and shows the dock, and
+// the sheet opens only when asked. See pick-opens-dock.mjs for the full set.
 {
     const before = await page.evaluate(() => ({
         open: document.querySelector('.sheet-root')?.hasAttribute('data-open'),
@@ -235,17 +243,19 @@ const { context, page } = await openPage('Pixel 7');
     await page.waitForSelector('.record-crate-slot', { timeout: 15_000 });
     await page.locator('.record-crate-slot [role="option"], .record-crate-slot button').first().click();
 
-    // The sheet's rise is 620ms; the drop runs ~1.6s past it.
+    // Past the point the sheet's 620ms rise would have finished, so a sheet
+    // that still opened would be caught wide open rather than mid-rise.
     await page.waitForTimeout(900);
     const after = await page.evaluate(() => ({
         open: document.querySelector('.sheet-root')?.hasAttribute('data-open'),
         dockShown: document.querySelector('.player-dock')?.hasAttribute('data-shown'),
         title: document.querySelector('.player-dock-title')?.textContent || '',
     }));
-    record('4  crate pick raises the sheet with the record loaded',
-        before.open !== true && after.open === true,
-        `sheet open ${before.open} -> ${after.open}; dock title="${after.title}" `
-        + `(dock is hidden while the sheet is up, by design: data-shown=${after.dockShown})`);
+    record('4  crate pick raises the DOCK and leaves the sheet shut',
+        before.open !== true && after.open !== true
+        && after.dockShown === true && after.title.length > 0,
+        `sheet open ${before.open} -> ${after.open} (want it to stay shut); `
+        + `dock shown=${after.dockShown} title="${after.title}"`);
 }
 
 // ---- 5. the deck left EMPTY and the record actually moved ------------------
@@ -267,7 +277,13 @@ const { context, page } = await openPage('Pixel 7');
     // The record is only visible once the drop has run — it starts at
     // opacity 0, y -260. A non-zero opacity is proof the choreography ran
     // inside the sheet, not merely that the element exists.
-    record('5  the record dropped (choreography ran inside the sheet)',
+    //
+    // Since 12.5 this also proves something load-bearing for check 4: the deck
+    // parked behind a CLOSED sheet is live, not merely mounted. BottomSheet
+    // renders its children either way and parks itself with a GSAP `y`
+    // transform rather than display:none, which is why the choreography — and
+    // the audio, and the dock's transport — still run with the sheet down.
+    record('5  the record dropped behind the closed sheet',
         deck.opacity !== null && deck.opacity > 0.9,
         `record opacity=${deck.opacity}, arm rotation=${deck.armRotation}deg`);
 }

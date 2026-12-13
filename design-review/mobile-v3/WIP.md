@@ -1,6 +1,6 @@
 # Where we are — Stage 12.5
 
-**Updated 2026-12-03.** Steps 1 and 2 done; steps 3 and 4 remain. Branch `mobile-v3`. `main` still untouched at `1778e4b`
+**Updated 2026-12-13.** Steps 1, 2 and 2.5 done; steps 3 and 4 remain. Branch `mobile-v3`. `main` still untouched at `1778e4b`
 until one merge at the end of Stage 12.
 
 ---
@@ -161,6 +161,121 @@ becomes necessary; if it stays a bend, it never was.
 
 ---
 
+## Done: step 2.5 — a pick raises the DOCK, not the sheet
+
+Not in the original four steps. The owner reported it after trying the strip
+on a real phone: *"whenever we select a song we totally skip the animation of
+the record player and instead we go to the menu with the turntable and the
+pitch fader. I think it would be better to only open the now playing tab when
+we select on it and allow the user to keep scrolling thru the site."*
+
+### One line caused both halves
+
+`sections/home.jsx` called `openSheet()` on every pick. That did two things:
+
+1. **Skipped the drop.** The sheet rises in 620ms over the hero, and
+   `hero-deck-preview.jsx` *deliberately defers its drop while covered* — which
+   is itself a fix for the owner's earlier "popping" report. So the two fixes
+   were cancelling each other out: covering the hero was the only reason to
+   defer the drop, and deferring the drop was the only reason a pick read as a
+   jump-cut to a control panel.
+2. **Hijacked the visit.** A pick means "play this", not "take me to the
+   player". An `aria-modal` dialog stops the scroll dead and has to be
+   dismissed before the site can be read again.
+
+**Stage 12.3's reason for the call was sound at the time** — the deck lived
+only inside the sheet, so a pick that left the sheet shut played its whole
+choreography offscreen. **12.4's hero deck removed that reason.** The call
+outlived its justification by one stage.
+
+### The change
+
+```
+client/src/sections/home.jsx    openSheet() removed from the pick;
+                                onSelect={setTrack} directly.
+                                touchUIRef, useRef, useCallback and the
+                                openSheet import all became unused with it.
+```
+
+That is the whole product change — no CSS, no new component, nothing added to
+the bundle. The dock already showed itself on `track && !sheetOpen`, and the
+hero deck already dropped when not covered; both were waiting for the sheet to
+stop opening.
+
+**Why nothing broke behind the closed sheet.** `BottomSheet` renders
+`{children}` whether or not it is open, and parks itself with a GSAP
+`y: sheetHeight()` **transform** — not `display: none`. So the real
+`<Turntable>` stays mounted, laid out and *measurable* (the tonearm geometry
+reads real numbers), the audio graph loads, and `getActiveDeck()` is
+registered. That is what makes the dock's transport work before the sheet has
+ever been opened, and it is measured below rather than assumed.
+
+### Verified — `pick-opens-dock.mjs`, NEW, 8/8
+
+```
+1  a pick does NOT raise the sheet         false -> false (900ms) -> false (2.7s)
+2  control: the pick really loaded         deck EMPTY -> LOADING -> PLAYING
+3  the dock appears, record on it          shown false -> true, "Midnight City"
+4  the hero deck actually animates         pose changed by 900ms AND by 2.7s
+5  ...inside the viewport while it does    top=328 bottom=578 in a 659px viewport
+6  the page still scrolls after a pick     scrollY 0 -> 400, body overflow unset
+7  control: the dock still opens the sheet sheet -> true, strip present
+8  dock transport works, sheet shut        deck PLAYING -> PAUSED, sheet shut
+```
+
+Cases 2, 7 and 8 are the controls, and they carry the weight. "The sheet did
+not open" is trivially satisfied by a crate that does nothing (2), by a site
+where the sheet is broken (7), and by a deck that is mounted but dead (8).
+Case 5 is the one that answers the owner's actual complaint: a drop that plays
+below the fold is the same bug wearing a different hat.
+
+### Three instruments needed updating, and one of them was lying
+
+- **`hero-deck-timing.mjs` — rewritten.** It drove everything from a crate
+  pick, so with the sheet no longer opening, *every* sample came back
+  `sheetOpen: false` and assertion A passed as "0 of 0 samples showed
+  movement" — exactly the vacuous pass its own header warned about. It now
+  opens the sheet the way a visitor does (tap the dock, after the drop has
+  played) and measures the **platter park**, which is the half that actually
+  misbehaved and the half still reachable from the UI. **2/2, and A is now
+  non-vacuous: 5/5 samples genuinely taken with the sheet open.**
+- **`pocket-player.mjs` case 4 — inverted.** Was "crate pick raises the sheet";
+  now "raises the DOCK and leaves the sheet shut". Case 5 renamed to say the
+  drop ran *behind the closed sheet*, which is now the stronger claim. **16/16.**
+- **`fader-strip.mjs` — sheet route fixed.** Its helper waited on
+  `.sheet-root[data-open]` straight after the pick and timed out, reporting all
+  eight cases as broken when only the route had changed. Taps the dock now.
+  **8/8.**
+- **`client/tests/record-crate.spec.js`** asserts the dock and the *absence* of
+  `data-open`.
+
+The drop-deferral branch in `hero-deck-preview.jsx` is now unreachable from the
+UI (nothing can change the track while the sheet is up) but is **not** dead
+code: Stage 13.1's queue advances the track on its own, which can happen with
+the sheet open. That is the case it exists for.
+
+### Verified — the rest
+
+| | |
+|---|---|
+| `pick-opens-dock.mjs` | **8/8** (new) |
+| `pocket-player.mjs` | **16/16** |
+| `hero-deck-timing.mjs` | **2/2** (rewritten, A non-vacuous) |
+| `fader-strip.mjs` | **8/8** |
+| `sheet-gesture.mjs` | **4/4** |
+| `npm run test:chromium` | **139 passed, 43 skipped** |
+| `npm run lint` | **7 errors / 2 warnings — baseline** |
+| `npm run build` (A/B on `home.jsx` alone) | JS 580.94 -> **580.86 kB** (the change removes code). CSS **90.60 kB identical** |
+
+`fader-in-sheet.mjs` reports `CONFLICT REPRODUCED`, and it is **pre-existing
+and now wrong** — verified by stashing `home.jsx` and re-running (identical
+verdict). It tests the *vertical* fader's D44 conflict; the horizontal strip is
+supposed to let a downward drag move the sheet, which `fader-strip.mjs` case 4
+asserts as a PASS. Recorded as **B79** and the script carries a header banner
+so the verdict is not read as a live failure.
+
+---
+
 ## Next: step 3 — D44's hit-test on the platter
 
 `bottom-sheet.jsx` still arms its pull on **any** pointerdown at scroll-top,
@@ -174,8 +289,9 @@ if (event.target.closest("[data-sheet-no-pull]")) { mode = null; return; }
 
 on the platter. **Not** `stopPropagation()` on the control: Draggable binds at
 the document level, so that would break the control instead of the sheet.
-Verified by extending `fader-in-sheet.mjs`, which already reproduces the
-conflict, to cover the platter.
+Verified by extending `fader-in-sheet.mjs` to cover the platter — note that
+its *fader* verdict is superseded (B79), but its plinth measurements are still
+the reference, which is why it was kept rather than deleted.
 
 Then **step 4** — revisit bend-vs-latch (D41) on the real thing, now that
 there is 3x the travel and a visible scale.

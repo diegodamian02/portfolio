@@ -86,6 +86,13 @@ async function openSheet(theme) {
     await page.locator('.record-crate-input, .record-crate input').first().fill('midnight');
     await page.waitForSelector('.record-crate-card', { timeout: 15_000 });
     await page.locator('.record-crate-card').first().click();
+    // Since 12.5 the PICK no longer opens the sheet — it loads the deck and
+    // raises the dock (sections/home.jsx, pick-opens-dock.mjs). The sheet is
+    // opened the way a visitor opens it, by tapping the dock. Without this the
+    // wait below times out and every case in this file reports as broken when
+    // only the route to the sheet changed.
+    await page.waitForSelector('.player-dock[data-shown]', { timeout: 10_000 });
+    await page.locator('.player-dock-open').click();
     await page.waitForSelector('.sheet-root[data-open]', { timeout: 10_000 });
     await page.waitForTimeout(2600); // the drop choreography, so nothing is mid-flight
     return { context, page };
